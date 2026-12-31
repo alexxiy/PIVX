@@ -1963,6 +1963,12 @@ CBlockIndex* CWallet::ScanForWalletTransactions(CBlockIndex* pindexStart, CBlock
         // After rescanning, persist Sapling note data that might have changed, e.g. nullifiers.
         // Do not flush the wallet here for performance reasons.
         WalletBatch batch(*database, "r+", false);
+        // The witnesses written below must not outnumber the cache size on disk, or the next
+        // rescan trips over them. These writes are no database transaction, so the size goes
+        // first: a crash between them leaves it too large, which is harmless.
+        if (!batch.WriteWitnessCacheSize(m_sspk_man->nWitnessCacheSize)) {
+            LogPrintf("Rescanning... WriteToDisk failed to update the witness cache size\n");
+        }
         for (const auto& hash : myTxHashes) {
             CWalletTx& wtx = mapWallet.at(hash);
             if (!wtx.mapSaplingNoteData.empty()) {
@@ -4718,6 +4724,13 @@ bool CWallet::LoadSaplingZKey(const libzcash::SaplingExtendedSpendingKey &key) {
 bool CWallet::LoadSaplingZKeyMetadata(const libzcash::SaplingIncomingViewingKey &ivk, const CKeyMetadata &meta) { return m_sspk_man->LoadSaplingZKeyMetadata(ivk, meta); }
 bool CWallet::LoadCryptedSaplingZKey(const libzcash::SaplingExtendedFullViewingKey &extfvk,
                             const std::vector<unsigned char> &vchCryptedSecret) { return m_sspk_man->LoadCryptedSaplingZKey(extfvk, vchCryptedSecret); }
+
+bool CWallet::LoadSaplingFullViewingKey(const libzcash::SaplingExtendedFullViewingKey &extfvk)
+{
+    AssertLockHeld(cs_wallet);
+    UpdateTimeFirstKey(1); // No birthday information for viewing keys.
+    return m_sspk_man->LoadSaplingFullViewingKey(extfvk);
+}
 
 bool CWallet::LoadSaplingPaymentAddress(
         const libzcash::SaplingPaymentAddress &addr,
